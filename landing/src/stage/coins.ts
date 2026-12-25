@@ -57,6 +57,8 @@ export class CoinStacks implements Scene {
     }
   }
 
+  leave(): void { this.silence(); }
+
   silence(): void { for (const coin of this.coins) coin.audible = false; }
 
   update(dt: number, calm: boolean): Progress {

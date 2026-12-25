@@ -216,3 +216,38 @@ test('a submitted gift completed during calm cannot emit deferred bell or screen
   expect(applied).toEqual(['rose', 'heart']);
   expect(audio).toEqual(['gulp', 'gears', 'bell', 'screen']);
 });
+
+test('reentering the story restores the current step without playing skipped cues', () => {
+  const machine = new Machine(pack, pack);
+  const cues: string[] = [];
+  machine.onMotion = cue => cues.push(cue);
+  machine.onSwallow = () => cues.push('gulp');
+  machine.onRing = () => cues.push('bell');
+  machine.onScreen = () => cues.push('screen');
+  machine.onContacts = () => cues.push('coin');
+  machine.rest = 3;
+  for (const target of [3, 0, 4, 5, BENCH, 0]) {
+    machine.target = target;
+    machine.enter();
+    for (let frame = 0; frame < 180; frame++) machine.update(1 / 60, false);
+  }
+  expect(cues).toEqual([]);
+  machine.target = 3;
+  expect(machine.update(0, false)).toBe('move');
+  for (let frame = 0; frame < 180; frame++) machine.update(1 / 60, false);
+  expect(cues).toContain('bell');
+});
+
+test('small scroll reversals do not retrigger the bell and TV at different refresh rates', () => {
+  for (const fps of [30, 60, 120]) {
+    const machine = new Machine(pack, pack);
+    const cues: string[] = [];
+    machine.onRing = () => cues.push('bell');
+    machine.onScreen = () => cues.push('screen');
+    for (const target of [3, 3.74, 3.7, 3.74, 3.7, 4, 3, 4]) {
+      machine.target = target;
+      for (let frame = 0; frame < fps * 2; frame++) machine.update(1 / fps, false);
+    }
+    expect(cues).toEqual(['bell', 'screen', 'bell', 'screen']);
+  }
+});

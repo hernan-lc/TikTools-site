@@ -127,7 +127,6 @@ const { flat: unavailable } = useStage(canvas, ['machine', 'gifts'], async ({ st
   wind();
   measureStory();
   follow();
-  toy.jump();
 }, '120% 0%');
 const flat = computed(() => unavailable.value || reduced.value);
 

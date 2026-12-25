@@ -108,6 +108,21 @@ export class Machine implements Scene {
     this.look = { x, y };
   }
 
+  // The scroll target keeps changing while the renderer is asleep. Restore
+  // the current illustration silently, preserving accepted bench work.
+  enter(): void {
+    this.jump();
+    this.knob = this.rest;
+    if (!this.falling?.submitted) this.falling = undefined;
+    this.swallowed = this.seen > DROP_FROM;
+    if (!this.submittedVisible) this.show = null;
+    this.follow(this.seen, true);
+    if (this.seen < BENCH - .5) {
+      this.poured = this.pourUntil;
+      this.shown = Number(this.show !== null);
+    }
+  }
+
   jump(): void {
     this.seen = this.target;
     this.moving = false;
@@ -158,7 +173,7 @@ export class Machine implements Scene {
     if (Math.abs(this.seen - this.target) < 5e-4) this.seen = this.target;
     this.sway.x = calm ? this.look.x : damp(this.sway.x, this.look.x, 5, dt);
     this.sway.y = calm ? this.look.y : damp(this.sway.y, this.look.y, 5, dt);
-    let busy = this.seen !== before || Math.abs(this.sway.x - this.look.x) + Math.abs(this.sway.y - this.look.y) > .002;
+    let busy = this.seen !== this.target || this.seen !== before || Math.abs(this.sway.x - this.look.x) + Math.abs(this.sway.y - this.look.y) > .002;
     this.follow(this.seen, calm);
 
     const step = calm ? 10 : dt;
@@ -184,8 +199,9 @@ export class Machine implements Scene {
     const lit = this.show !== null && (this.seen < BENCH - .5 || this.show < 5);
     if (!lit) { this.show = null; this.submittedVisible = false; }
     this.shown = calm ? Number(lit) : damp(this.shown, Number(lit), 9, dt);
-    this.pace = calm ? 0 : this.pace * Math.exp(-1.7 * dt);
-    this.spin += this.pace * dt;
+    const oldPace = this.pace;
+    this.pace = calm ? 0 : oldPace * Math.exp(-1.7 * dt);
+    if (!calm) this.spin += (oldPace - this.pace) / 1.7;
     const beforePour = this.poured;
     this.poured = Math.min(this.pourUntil, this.poured + step);
     if (!calm && this.poured > beforePour) {
@@ -212,7 +228,7 @@ export class Machine implements Scene {
       if (this.seen > BENCH - .6 && Math.round(beforeKnob) !== Math.round(this.knob)) this.onMotion?.('detent');
       if (before < BENCH - .6 && this.seen >= BENCH - .6) this.onMotion?.('slide');
       this.moving = moving;
-    } else this.moving = false;
+    } else if (calm) this.moving = false;
 
     busy ||= Math.abs(this.knob - this.rest) > .01 || this.queue.length > 0 || this.incoming.length > 0 || this.falling !== undefined || this.pace > .04 || this.poured < this.pourUntil
       || (this.gulp !== null && this.gulp < 1.4) || (this.ring !== null && this.ring < 2.4)
@@ -230,12 +246,15 @@ export class Machine implements Scene {
     }
     if (at > BENCH - .5) return;
     this.submittedVisible = false;
-    if (at < RING_FROM - .3 || at > SHOW_FROM) this.ring = null;
-    else if (at > RING_FROM && this.ring === null) this.strike(!calm);
+    // Keep the current cue across small reversals (e.g. a mobile toolbar
+    // resizing the viewport near the bell/TV boundary).
+    const margin = .08;
+    if (at < RING_FROM - .3 || at > SHOW_FROM + margin) this.ring = null;
+    else if (at > RING_FROM && at <= SHOW_FROM && this.show === null && this.ring === null) this.strike(!calm);
     const lit = at > SHOW_FROM && at < SHOW_UNTIL;
     if (lit) {
       if (this.show === null) { this.show = 0; if (!calm) this.onScreen?.(); }
-    } else this.show = null;
+    } else if (at < SHOW_FROM - margin || at > SHOW_UNTIL + margin) this.show = null;
     if (at < POUR_FROM - .3) this.poured = this.pourUntil = 0;
     else if (at > POUR_FROM && this.pourUntil === 0) {
       this.pourUntil = this.pour.batches[1]!;

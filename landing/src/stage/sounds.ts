@@ -58,7 +58,13 @@ export async function enable(): Promise<boolean> {
   try {
     const Context = audioConstructor();
     if (!Context) return false;
-    const audio = speaker ??= new Context();
+    if (!speaker || speaker.state === 'closed') {
+      speaker = new Context();
+      speaker.addEventListener('statechange', () => {
+        if (speaker?.state !== 'running') stop();
+      });
+    }
+    const audio = speaker;
     // Each optional clip is independent: a missing slow effect cannot disable audio.
     const resume = audio.resume();
     for (const url of effectUrls) {
@@ -180,4 +186,23 @@ export function quiet(): void {
   stop();
 }
 
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+// Mobile browsers can suspend or interrupt Web Audio independently of
+// visibility. Retry in a user gesture if the browser blocked auto-resume.
+function resumeSound(): void {
+  if (!optedIn.value || document.hidden || !speaker || speaker.state === 'running') return;
+  if (speaker.state === 'closed') {
+    quiet();
+    return;
+  }
+  void speaker.resume().catch(() => { /* retry on the next gesture */ });
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stop();
+    else resumeSound();
+  });
+  for (const event of ['pointerdown', 'touchend', 'keydown']) {
+    document.addEventListener(event, resumeSound, { capture: true, passive: true });
+  }
+}

@@ -562,3 +562,41 @@ test('cabinet pause and shared-clip playback do not stop story audio', async ({ 
   await sound.click();
   expect(await stopped()).toEqual(expect.arrayContaining([2, 5]));
 });
+
+test.describe('mobile audio recovery', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('opted-in audio recovers after the browser suspends the context', async ({ page }) => {
+    await page.addInitScript(() => {
+      const resume = AudioContext.prototype.resume;
+      AudioContext.prototype.resume = function () {
+        Object.assign(window, { landingAudio: this });
+        return resume.call(this);
+      };
+      let decoded = 0;
+      const decode = AudioContext.prototype.decodeAudioData;
+      AudioContext.prototype.decodeAudioData = async function (...args: Parameters<AudioContext['decodeAudioData']>) {
+        const buffer = await decode.apply(this, args);
+        document.documentElement.dataset.decoded = String(++decoded);
+        return buffer;
+      };
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (when = 0) {
+        start.call(this, when);
+        document.documentElement.dataset.played = this.context.state;
+      };
+    });
+    await page.goto('landing/es/');
+    const toggle = page.locator('.landing-sound-toggle');
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-decoded', '25');
+    const state = () => page.evaluate(() => (window as unknown as { landingAudio: AudioContext }).landingAudio.state);
+    await page.evaluate(() => (window as unknown as { landingAudio: AudioContext }).landingAudio.suspend());
+    await expect.poll(state).toBe('suspended');
+    await page.locator('.points-copy h2').tap();
+    await expect.poll(state).toBe('running');
+    await page.locator('.alert-replay').click();
+    await expect(page.locator('html')).toHaveAttribute('data-played', 'running');
+  });
+});
