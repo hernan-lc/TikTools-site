@@ -11,12 +11,14 @@ export interface Opening {
 }
 
 const unavailable = ref(false);
+const lightweight = ref(false);
 
 export function useStage(
   canvas: Readonly<Ref<HTMLCanvasElement | null>>, names: PackName[], open: (opening: Opening) => void | Promise<void>, margin = '100% 0%',
 ) {
   const missing = ref(false);
-  const flat = computed(() => unavailable.value || missing.value);
+  const isStory = names.includes('machine');
+  const flat = computed(() => unavailable.value || missing.value || (lightweight.value && !isStory));
 
   async function start(element: HTMLCanvasElement, signal: AbortSignal): Promise<void> {
     const [{ openStudio }] = await Promise.all([import('./studio.ts'), document.fonts.ready]);
@@ -25,6 +27,9 @@ export function useStage(
       unavailable.value = true;
       return;
     }
+    // Reserve the software rendering budget for the scroll-driven story.
+    lightweight.value = studio.renderer.lightweight;
+    if (flat.value || signal.aborted) return;
     const packs = await Promise.all(names.map((name) => studio.pack(name))).catch(() => null);
     if (signal.aborted) return;
     if (!packs) {

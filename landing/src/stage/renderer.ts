@@ -109,6 +109,7 @@ function drawsInSoftware(gl: WebGL2RenderingContext): boolean {
 
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
+  readonly lightweight: boolean;
   private readonly gl: WebGL2RenderingContext;
   private readonly solid: Program;
   private readonly depth: Program;
@@ -124,13 +125,17 @@ export class Renderer {
 
   constructor(options: { detailed: boolean; onLost: () => void }) {
     this.canvas = document.createElement('canvas');
-    const gl = this.canvas.getContext('webgl2', {
+    const preferred = this.canvas.getContext('webgl2', {
       alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true,
     });
-    if (!gl || drawsInSoftware(gl)) throw new Error('No graphics card to draw with');
+    // Some browsers reject the high-performance request even when they
+    // can supply a usable default WebGL 2 context.
+    const gl = preferred ?? this.canvas.getContext('webgl2', { alpha: true, antialias: false });
+    if (!gl) throw new Error('WebGL 2 unavailable');
+    this.lightweight = !preferred || drawsInSoftware(gl);
     this.gl = gl;
     this.canvas.addEventListener('webglcontextlost', options.onLost, { once: true });
-    const taps = options.detailed ? 14 : 8;
+    const taps = this.lightweight ? 4 : options.detailed ? 14 : 8;
     this.solid = new Program(gl, solidVertex, solidFragment(taps));
     this.depth = new Program(gl, depthVertex, depthFragment);
     this.ground = new Program(gl, groundVertex, groundFragment(taps));
@@ -143,7 +148,7 @@ export class Renderer {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
 
-    this.shadowSize = options.detailed ? 2048 : 1024;
+    this.shadowSize = this.lightweight ? 512 : options.detailed ? 2048 : 1024;
     const map = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, map);
