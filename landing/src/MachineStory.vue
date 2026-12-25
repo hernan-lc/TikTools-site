@@ -168,6 +168,10 @@ function follow(): void {
     : next - (centers[next]! - middle) / (centers[next]! - centers[next - 1]!);
   active.value = Math.max(0, Math.round(at));
   if (!machine) return;
+  const frame = canvas.value!.getBoundingClientRect();
+  machine.window = {
+    top: Math.min(1, Math.max(0, -frame.top / frame.height)), bottom: Math.min(1, Math.max(0, (innerHeight - frame.top) / frame.height)),
+  };
   const target = Math.max(-1, at);
   if (machine.target === target) return;
   machine.target = target;

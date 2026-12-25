@@ -27,12 +27,17 @@ const { flat } = useStage(canvas, ['gifts'], async ({ packs, signal, mount }) =>
   const compact = matchMedia('(max-width: 759px)');
   stacks = new CoinStacks(packs[0]!, () => compact.matches);
   stacks.lead = sound.lead;
-  stacks.onContact = at => sound.effect(() => sound.coinContact(at));
+  stacks.onContact = at => { if (inWindow()) sound.effect(() => sound.coinContact(at)); };
   stage = mount(stacks);
   stacks.set(messages.value, rate.value);
   stage.wake();
   signal.addEventListener('abort', () => { stacks = undefined; stage = undefined; }, { once: true });
 }, '-12% 0%');
+
+function inWindow(): boolean {
+  const frame = canvas.value?.getBoundingClientRect();
+  return Boolean(frame && frame.bottom > 0 && frame.top < innerHeight);
+}
 
 watch(sound.soundEnabled, enabled => { if (!enabled) stacks?.silence(); });
 

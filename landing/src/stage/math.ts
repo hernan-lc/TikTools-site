@@ -118,6 +118,18 @@ export function perspective(fov: number, aspect: number, near: number, far: numb
   ]);
 }
 
+export interface Camera {
+  eye: Vec3;
+  target: Vec3;
+  fov: number;
+  near: number;
+  far: number;
+  shift?: { x: number; y: number };
+}
+
+export const through = (camera: Camera, aspect: number): Matrix =>
+  product(perspective(camera.fov, aspect, camera.near, camera.far, camera.shift), view(camera.eye, camera.target));
+
 export function orthographic(radius: number, near: number, far: number): Matrix {
   return new Float32Array([
     1 / radius, 0, 0, 0, 0, 1 / radius, 0, 0, 0, 0, 2 / (near - far), 0, 0, 0, (far + near) / (near - far), 1,

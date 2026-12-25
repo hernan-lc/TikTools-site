@@ -1,8 +1,8 @@
 import { giftFacing, giftPose, type GiftKind } from './gifts.ts';
 import { hex, studioLight } from './look.ts';
 import {
-  TAU, add, chain, clamp, damp, dot, euler, hinge, identity, mix, mixVec, place, pose, smooth, still, times, turn, vec,
-  type Affine, type Vec3,
+  TAU, add, chain, clamp, damp, dot, euler, hinge, identity, mix, mixVec, outside, place, pose, smooth, still, through, times, turn, vec,
+  type Affine, type Matrix, type Vec3,
 } from './math.ts';
 import type { ModelPack } from './models.ts';
 import { dark } from './motion.ts';
@@ -32,6 +32,9 @@ const gears = [
 ] as const;
 const timer = { at: vec(82, 24, 80), facing: turn(vec(0, 1, 0), -.34), marks: 12 };
 const bars = [-71.89, -59.7, -47.5, -35.3, -23.11].map((x, i) => ({ mesh: `bar_${i + 1}`, pivot: vec(x, 93.4, 52.8), phase: i * 1.7, rate: 1 + (i % 3) * .5 }));
+const tray = { min: vec(-38, 12, 40), size: vec(76, 14, 48) };
+/** The parts that make each sound. It is silent until one of them shows. */
+const sources = { gears: ['gear_big', 'gear_mid', 'gear_small', 'crank'], bell: ['bell'], screen: ['tv_screen'], horn: ['horn'] } as const;
 const petals = Array.from({ length: 15 }, (_, i) => {
   const angle = (137.5 * i - 60) * TAU / 360;
   const foot = mix(1.5, 5.8, i / 14);
@@ -97,6 +100,10 @@ export class Machine implements Scene {
   onTurn: ((speed: number) => void) | undefined;
   onMotion: ((cue: 'tooth' | 'detent' | 'slide' | 'seat' | 'start' | 'stop', at?: Strike) => void) | undefined;
   onNight: ((night: number) => void) | undefined;
+  /** Part of the canvas inside the window, from 0 (top) to 1 (bottom). */
+  window = { top: 0, bottom: 1 };
+  private size: Size | undefined;
+  private sight: Matrix | undefined;
   private seen = -.5;
   private sway = { x: 0, y: 0 };
   private look = { x: 0, y: 0 };
@@ -108,6 +115,7 @@ export class Machine implements Scene {
   private rung = true;
   private show: Since = null;
   private submittedVisible = false;
+  private turnedOn = false;
   private shown = 0;
   private spin = 0;
   private moving = false;
@@ -157,6 +165,46 @@ export class Machine implements Scene {
     }
   }
 
+  resize(size: Size): void {
+    this.size = size;
+  }
+
+  /** The view narrowed to what the visitor can see of the canvas; undefined when that is nothing. */
+  private narrowed(): Matrix | undefined {
+    const { width, height } = this.size!;
+    const top = 1 - 2 * this.window.top;
+    const bottom = 1 - 2 * this.window.bottom;
+    if (top - bottom < .01) return undefined;
+    const m = through(this.camera(width, height).shot, width / height);
+    for (let column = 0; column < 4; column++) {
+      m[column * 4 + 1] = (2 * m[column * 4 + 1]! - (top + bottom) * m[column * 4 + 3]!) / (top - bottom);
+    }
+    return m;
+  }
+
+  private shows(source: keyof typeof sources | 'tray' | 'timer'): boolean {
+    if (!this.size?.width) return true;
+    const sight = this.sight;
+    if (!sight) return false;
+    const inside = (at: Affine, min: Vec3, size: Vec3): boolean =>
+      // Meshes are rounder than their boxes; ignore the empty corners.
+      !outside(sight, at, add(min, times(size, .08)), times(size, .84));
+    if (source === 'tray') return inside(still, tray.min, tray.size);
+    if (source === 'timer') {
+      const { min, size } = this.pack.meshes.get('timer')!;
+      return inside(this.timerAt(), min, size);
+    }
+    return sources[source].some((name) => {
+      const { min, size } = this.pack.meshes.get(name)!;
+      return inside(still, min, size);
+    });
+  }
+
+  private timerAt(): Affine {
+    const landing = smooth(BENCH - .6, SEATED, this.seen);
+    return pose(add(timer.at, vec(0, (1 - landing) * 280, 0)), timer.facing);
+  }
+
   leave(): void {
     this.onTurn?.(0);
   }
@@ -195,9 +243,9 @@ export class Machine implements Scene {
     this.gulp = 0;
     if (!outcome) return;
     this.pace = 15;
-    if (!calm) this.onGears?.();
+    if (!calm && this.shows('gears')) this.onGears?.();
     if (outcome.bell) this.after(.55, runCalm => this.strike(!calm && !runCalm));
-    if (outcome.screen) this.after(.7, runCalm => { this.submittedScreen = undefined; outcome.showAlert?.(); this.submittedVisible = true; this.show = 0; if (!calm && !runCalm) this.onScreen?.(); });
+    if (outcome.screen) this.after(.7, runCalm => { this.submittedScreen = undefined; outcome.showAlert?.(); this.submittedVisible = true; this.show = 0; if (!calm && !runCalm && this.shows('screen')) this.onScreen?.(); });
     if (outcome.coins) this.after(.85, () => this.pourBatch());
   }
 
@@ -211,6 +259,7 @@ export class Machine implements Scene {
     this.sway.y = calm ? this.look.y : damp(this.sway.y, this.look.y, 5, dt);
     let busy = this.seen !== this.target || this.seen !== before || Math.abs(this.sway.x - this.look.x) + Math.abs(this.sway.y - this.look.y) > .002;
     this.follow(this.seen, calm);
+    this.sight = this.size?.width && !calm ? this.narrowed() : undefined;
 
     const step = calm ? 10 : dt;
     const lead = this.lead();
@@ -227,7 +276,7 @@ export class Machine implements Scene {
       const { since, kind, outcome } = this.falling;
       if (!this.falling.heard && since + lead > FALL_TIME) {
         this.falling.heard = true;
-        if (!calm) this.onSwallow?.(kind, { in: Math.max(0, FALL_TIME - since) });
+        if (!calm && this.shows('horn')) this.onSwallow?.(kind, { in: Math.max(0, FALL_TIME - since) });
       }
       if (since > FALL_TIME) {
         this.falling = undefined;
@@ -239,9 +288,11 @@ export class Machine implements Scene {
       this.ring += step;
       if (!this.rung && this.ring + lead >= STRIKE_TIME) {
         this.rung = true;
-        if (!calm) this.onRing?.({ in: Math.max(0, STRIKE_TIME - this.ring) });
+        if (!calm && this.shows('bell')) this.onRing?.({ in: Math.max(0, STRIKE_TIME - this.ring) });
       }
     }
+    if (this.turnedOn && this.shows('screen')) this.onScreen?.();
+    this.turnedOn = false;
     if (this.show !== null) this.show += dt;
     const lit = this.show !== null && (this.seen < BENCH - .5 || this.show < 5);
     if (!lit) { this.show = null; this.submittedVisible = false; }
@@ -252,7 +303,7 @@ export class Machine implements Scene {
     this.poured = Math.min(this.pourUntil, this.poured + step);
     // The pour is recorded, so its contacts are known before they are drawn.
     const audible = calm ? this.poured : Math.min(this.pourUntil, this.poured + lead);
-    if (!calm && audible > this.heard) {
+    if (!calm && audible > this.heard && this.shows('tray')) {
       this.pour.contacts.forEach((time, voice) => {
         if (time > this.heard && time <= audible) this.onContact?.({ in: Math.max(0, time - this.poured), voice, pan: (voice % 4 - 1.5) * .12 });
       });
@@ -266,20 +317,21 @@ export class Machine implements Scene {
       const crank = this.seen * TAU * .85 + this.spin;
       const speed = Math.abs(crank - beforeCrank) / dt;
       const moving = speed > (this.moving ? .12 : .3);
-      if (moving && !this.moving && this.pace < .1) this.onMotion?.('start');
-      if (!moving && this.moving) this.onMotion?.('stop');
-      if (moving) {
+      const inSight = moving || this.moving ? this.shows('gears') : false;
+      if (inSight && moving && !this.moving && this.pace < .1) this.onMotion?.('start');
+      if (inSight && !moving && this.moving) this.onMotion?.('stop');
+      if (inSight && moving) {
         // Fast gears sound every second or fourth tooth: an even rhythm, not a random one.
         const pitch = TOOTH * 2 ** Math.max(0, Math.ceil(Math.log2(TOOTH_GAP * speed / TOOTH)));
         const strength = clamp(.3 + speed / 24, .3, .8);
         for (const share of crossings(beforeCrank / pitch, crank / pitch)) this.onMotion?.('tooth', { in: share * dt, strength });
       }
-      this.onTurn?.(moving ? speed : 0);
-      if (this.seen > BENCH - .6) {
+      this.onTurn?.(inSight && moving ? speed : 0);
+      if (this.seen > BENCH - .6 && this.shows('timer')) {
         for (const share of crossings(beforeKnob + .5, this.knob + .5)) this.onMotion?.('detent', { in: share * dt });
       }
-      if (before < BENCH - .6 && this.seen >= BENCH - .6) this.onMotion?.('slide');
-      if (before < SEATED && this.seen >= SEATED) this.onMotion?.('seat');
+      if (before < BENCH - .6 && this.seen >= BENCH - .6 && this.shows('tray')) this.onMotion?.('slide');
+      if (before < SEATED && this.seen >= SEATED && this.shows('timer')) this.onMotion?.('seat');
       this.moving = moving;
     } else if (calm) {
       this.moving = false;
@@ -309,7 +361,7 @@ export class Machine implements Scene {
     else if (at > RING_FROM && at <= SHOW_FROM && this.show === null && this.ring === null) this.strike(!calm);
     const lit = at > SHOW_FROM && at < SHOW_UNTIL;
     if (lit) {
-      if (this.show === null) { this.show = 0; if (!calm) this.onScreen?.(); }
+      if (this.show === null) { this.show = 0; if (!calm) this.turnedOn = true; }
     } else if (at < SHOW_FROM - margin || at > SHOW_UNTIL + margin) this.show = null;
     if (at < POUR_FROM - .3) this.poured = this.pourUntil = this.heard = 0;
     else if (at > POUR_FROM && this.pourUntil === 0) {
@@ -380,9 +432,9 @@ export class Machine implements Scene {
     put('tv_screen', nod, { picture: this.shown > .01 ? (this.submittedVisible ? this.submittedScreen : this.screen) : undefined, glow: this.shown * flicker * 1.15 });
     put('cartridge');
     put('cartridge_label', still, { picture: this.label });
-    const landing = smooth(BENCH - .6, BENCH - .16, seen);
+    const landing = smooth(BENCH - .6, SEATED, seen);
     if (landing > 0) {
-      const at = pose(add(timer.at, vec(0, (1 - landing) * 280, 0)), timer.facing);
+      const at = this.timerAt();
       const knob = pose(vec(), turn(vec(0, 0, 1), -TAU * this.knob / timer.marks));
       draws.push({ pack, mesh: pack.meshes.get('timer')!, instances: [{ at }] });
       draws.push({ pack, mesh: pack.meshes.get('timer_knob')!, instances: [{ at: place(at, knob) }] });

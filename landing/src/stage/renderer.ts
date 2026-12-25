@@ -1,18 +1,11 @@
 import {
-  add, cross, normalize, orthographic, outside, perspective, product, times, vec, view,
-  type Affine, type Matrix, type Vec3,
+  add, cross, normalize, orthographic, outside, product, through, times, vec, view,
+  type Affine, type Camera, type Matrix, type Vec3,
 } from './math.ts';
 import { POSITION_STEPS, VERTEX_BYTES, type Mesh, type ModelPack } from './models.ts';
 import { depthVertex, depthFragment, groundFragment, groundVertex, solidFragment, solidVertex } from './shaders.ts';
 
-export interface Camera {
-  eye: Vec3;
-  target: Vec3;
-  fov: number;
-  near: number;
-  far: number;
-  shift?: { x: number; y: number };
-}
+export type { Camera };
 
 export interface Light {
   key: Vec3;
@@ -242,10 +235,7 @@ export class Renderer {
       orthographic(focus.radius, 1, reach * 2),
       view(add(focus.center, times(key, reach)), focus.center, Math.abs(key.y) > .98 ? vec(0, 0, 1) : vec(0, 1, 0)),
     );
-    const viewProjection = product(
-      perspective(camera.fov, width / height, camera.near, camera.far, camera.shift),
-      view(camera.eye, camera.target),
-    );
+    const viewProjection = through(camera, width / height);
     const softness = light.softness / (focus.radius * 2);
 
     gl.enable(gl.DEPTH_TEST);
