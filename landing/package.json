@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@remakelive/ui": "https://github.com/RemakeLive/remake-ui/releases/download/v0.5.0-dev.5/remakelive-ui-0.5.0-dev.5.tgz",
+    "tone": "15.1.22",
     "vue": "^3.5.47"
   },
   "devDependencies": {
