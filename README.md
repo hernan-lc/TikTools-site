@@ -20,8 +20,9 @@ contracts), pinned under `docs/contracts/`.
   `story-content.ts` and `sections-content.ts`.
 - `landing/src/stage/` — the 3D toys of the landing: a small WebGL 2
   renderer, the physics of the gifts and one module per scene, loaded
-  when the first scene gets near the window. Without a graphics card or
-  with data saver on, every scene stays a picture from
+  when the first scene gets near the window. On software WebGL 2 only the scroll-driven
+  machine runs, with a capped resolution. Without WebGL 2 or with data
+  saver on, every scene stays a picture from
   `landing/src/pictures/`, rendered from the same models.
   `stage/models/*.bin` are compressed meshes of original models made for
   this site; `stage/models.ts` reads them.

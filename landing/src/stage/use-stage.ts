@@ -25,6 +25,11 @@ export function useStage(
       unavailable.value = true;
       return;
     }
+    // Reserve the software rendering budget for the scroll-driven story.
+    if (studio.renderer.lightweight && !names.includes('machine')) {
+      missing.value = true;
+      return;
+    }
     const packs = await Promise.all(names.map((name) => studio.pack(name))).catch(() => null);
     if (signal.aborted) return;
     if (!packs) {

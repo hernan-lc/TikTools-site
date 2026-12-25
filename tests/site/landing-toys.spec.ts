@@ -41,7 +41,14 @@ const paintedShare = (page: Page, canvas: string): Promise<number> =>
     return painted / (node.width * node.height);
   });
 
-test('without a graphics card every toy is a picture and no model is downloaded', async ({ page }) => {
+test('without WebGL 2 every toy is a picture and no model is downloaded', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, options?: unknown) {
+      return kind === 'webgl2' ? null : original.call(this, kind, options);
+    } as typeof original;
+  });
   const errors = trackPageErrors(page);
   const models = trackModels(page);
   await page.goto('landing/es/');
@@ -599,4 +606,25 @@ test.describe('mobile audio recovery', () => {
     await page.locator('.alert-replay').click();
     await expect(page.locator('html')).toHaveAttribute('data-played', 'running');
   });
+});
+
+test('the story repaints on re-entry when strict WebGL 2 is rejected', async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, options?: WebGLContextAttributes) {
+      if (kind === 'webgl2' && options?.failIfMajorPerformanceCaveat) return null;
+      return original.call(this, kind, options);
+    } as typeof original;
+  });
+  await page.goto('landing/en/');
+  const canvas = '.story-stage canvas';
+  for (const step of [1, 3]) {
+    await page.locator('.story-step').nth(step).scrollIntoViewIfNeeded();
+    await expect.poll(() => paintedShare(page, canvas), { timeout: SOFTWARE_RENDER_TIMEOUT }).toBeGreaterThan(MIN_PAINTED_SHARE);
+    expect(await page.locator(canvas).evaluate(el => (el as HTMLCanvasElement).width)).toBeLessThanOrEqual(800);
+    await page.locator('.points-sample').scrollIntoViewIfNeeded();
+    await expect(page.locator(canvas)).toHaveAttribute('width', '1');
+  }
 });

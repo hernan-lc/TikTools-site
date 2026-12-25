@@ -141,7 +141,9 @@ export class Studio {
     const { canvas, size } = slot;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    const ratio = Math.min(devicePixelRatio, MAX_RATIO) * slot.quality;
+    // Bound software rasterization even on a large high-DPI display.
+    const limit = this.renderer.lightweight ? Math.min(1, 800 / Math.max(width, height)) : MAX_RATIO;
+    const ratio = Math.min(devicePixelRatio, limit) * slot.quality;
     const pixelsWide = Math.max(1, Math.round(width * ratio));
     const pixelsHigh = Math.max(1, Math.round(height * ratio));
     // Setting either dimension clears the canvas, even if unchanged.
@@ -213,7 +215,8 @@ export function openStudio(onLost: () => void): Promise<Studio | null> {
     if (saving || !('DecompressionStream' in window)) return null;
     try {
       const studio = new Studio(onLost);
-      await Promise.all([studio.renderer.compile(), studio.pack('gifts')]);
+      if (studio.renderer.lightweight) await studio.renderer.compile();
+      else await Promise.all([studio.renderer.compile(), studio.pack('gifts')]);
       return studio;
     } catch {
       return null;
