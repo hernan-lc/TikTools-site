@@ -17,6 +17,8 @@ export async function enable(): Promise<boolean> {
   try {
     const Context = audioConstructor();
     if (!Context) return false;
+    // Tone's context adapter checks for the unprefixed constructor first.
+    window.AudioContext ??= Context;
     if (!speaker || speaker.state === 'closed') {
       speaker = new Context();
       speaker.addEventListener('statechange', () => {

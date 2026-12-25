@@ -13,7 +13,7 @@ const SOFTWARE_RENDER_TIMEOUT = 20_000;
 
 const copy = storyContent.es;
 
-/** The landing keeps its pictures on a software renderer, which is all a test browser has. */
+/** Exercise the full-detail path even when CI provides only software WebGL. */
 async function pretendGraphicsCard(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const { getParameter } = WebGL2RenderingContext.prototype;
@@ -144,6 +144,7 @@ test.describe('mobile bench audio', () => {
           Object.defineProperty(window, 'AudioContext', { value: undefined });
           Object.defineProperty(AbortSignal, 'timeout', { value: undefined });
         }
+        // Tone probes offline audio support. Count only live playback.
         let starts = 0;
         const originalStart = AudioBufferSourceNode.prototype.start;
         document.addEventListener('DOMContentLoaded', () => {
@@ -151,6 +152,7 @@ test.describe('mobile bench audio', () => {
         }, { once: true });
         AudioBufferSourceNode.prototype.start = function (...args: Parameters<AudioBufferSourceNode['start']>) {
           originalStart.apply(this, args);
+          if (this.context instanceof OfflineAudioContext) return;
           if (this.buffer && this.buffer.duration > 0) starts++;
           document.documentElement.dataset.audioStarts = String(starts);
         };
@@ -271,6 +273,7 @@ test.describe('shared landing audio', () => {
       const original = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (...args: Parameters<AudioBufferSourceNode['start']>) {
         original.apply(this, args);
+        if (this.context instanceof OfflineAudioContext) return;
         if (this.buffer?.duration) document.documentElement.dataset.audioStarts = String(++starts);
       };
     });
@@ -390,6 +393,7 @@ test('flat points plays one voice for each newly visible coin and none for remov
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args: Parameters<AudioBufferSourceNode['start']>) {
       start.apply(this, args);
+      if (this.context instanceof OfflineAudioContext) return;
       document.documentElement.dataset.starts = String(++starts);
     };
   });
@@ -414,6 +418,7 @@ test('mobile live story plays mechanical cues on actual scroll motion', async ({
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args: Parameters<AudioBufferSourceNode['start']>) {
       start.apply(this, args);
+      if (this.context instanceof OfflineAudioContext) return;
       if (this.buffer && this.buffer.duration < .5) document.documentElement.dataset.mechanicalStarts = String(++starts);
     };
   });
@@ -432,7 +437,7 @@ test('mobile live story plays mechanical cues on actual scroll motion', async ({
 });
 
 
-test('cabinet pause and shared-clip playback do not stop story audio', async ({ page }) => {
+test('cabinet pause and shared-cue playback do not stop story audio', async ({ page }) => {
   // Simulate only the iframe's acknowledged state via the real parent bridge.
   // Audio starts/stops remain real Web Audio calls, scheduled later to avoid
   // depending on clip duration or wall-clock timing of browser actions.
@@ -454,6 +459,7 @@ test('cabinet pause and shared-clip playback do not stop story audio', async ({ 
     const stopped: number[] = [];
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args: Parameters<AudioBufferSourceNode['start']>) {
+      if (this.context instanceof OfflineAudioContext) return start.apply(this, args);
       start.call(this, (args[0] ?? this.context.currentTime) + 60);
       sources.set(this, ++started);
       document.documentElement.dataset.starts = String(started);
@@ -482,7 +488,7 @@ test('cabinet pause and shared-clip playback do not stop story audio', async ({ 
   await expect.poll(starts).toBe(2); // story wood
   await page.locator('#demo .landing-stage__step').nth(1).click();
   await expect.poll(starts).toBe(4); // cabinet wood and detent
-  expect(await stopped()).not.toContain(2); // identical URL, different scene
+  expect(await stopped()).not.toContain(2); // identical cue, different scene
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(starts).toBe(5);
